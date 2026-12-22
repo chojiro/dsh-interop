@@ -1,0 +1,3 @@
+- insert:
+    - id: agent-interop-workspace-history
+      name: '@agent-interop/workspace-history'

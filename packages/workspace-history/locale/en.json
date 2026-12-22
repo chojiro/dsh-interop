@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Agent workspace history",
+    "description": "Shows read-only Codex conversations under the matching workspace tree nodes.",
+    "detail": "docs/DETAIL.md"
+  }
+}

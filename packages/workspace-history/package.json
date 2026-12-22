@@ -1,0 +1,50 @@
+{
+  "name": "@agent-interop/workspace-history",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Adds read-only Codex conversations to the DeepSeek Harness workspace tree.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chojiro/dsh-interop.git",
+    "directory": "packages/workspace-history"
+  },
+  "homepage": "https://github.com/chojiro/dsh-interop/tree/main/packages/workspace-history#readme",
+  "bugs": "https://github.com/chojiro/dsh-interop/issues",
+  "engines": {
+    "node": ">=24.24.0",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "scripts": {
+    "test": "node --test index.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "runtime/*.mjs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
+}
