@@ -17,7 +17,7 @@ The browser integration requires the external-session source API present in the 
 
 You choose whether to install it. Adding or browsing a catalog does not download a package: DSH asks for confirmation and shows the exact Git commit and package directory before installation. Installing a bundle normally enables it; disabling it does not remove its files.
 
-Enable the shipped **Custom plugin indexes** bundle in DSH, add the plugin catalog source, and select `@agent-interop/workspace-history`. For a local checkout, use **Plugins → Add plugin** with `packages/workspace-history` instead.
+Enable the shipped **Custom plugin indexes** bundle in DSH, add `https://chojiro.github.io/dsh-plugin-index/fork/index.json`, and select `@agent-interop/workspace-history`. For a local checkout, use **Plugins → Add plugin** with `packages/workspace-history` instead.
 
 The workspace-history bundle reads locally stored Codex sessions and their existing history index. It does not resume or modify Codex conversations. It does not install another application or start a service.
 
