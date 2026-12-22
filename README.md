@@ -19,6 +19,8 @@ You choose whether to install it. Adding or browsing a catalog does not download
 
 Enable the shipped **Custom plugin indexes** bundle in DSH, add `https://chojiro.github.io/dsh-plugin-index/fork/index.json`, and select `@agent-interop/workspace-history`. For a local checkout, use **Plugins → Add plugin** with `packages/workspace-history` instead.
 
+Other optional plugins, including `@agent-interop/signet-memory`, are listed in the generic catalog at `https://chojiro.github.io/dsh-plugin-index/index.json`.
+
 The workspace-history bundle reads locally stored Codex sessions and their existing history index. It does not resume or modify Codex conversations. It does not install another application or start a service.
 
 ## Development
