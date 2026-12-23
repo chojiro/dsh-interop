@@ -25,7 +25,7 @@ for (const [directory, manifest] of manifests) {
       }
     }
   }
-  if (directory !== 'workspace-history' && directory !== 'workspace-sync' && manifest.dsh?.bundle) {
+  if (directory !== 'workspace-history' && manifest.dsh?.bundle) {
     problems.push(`${directory}: a shared library or standalone tool declares a DSH bundle`)
   }
   if (directory === 'workspace-history' && Object.keys(manifest.dependencies ?? {}).some(name => name.startsWith('@agent-interop/') || name === '@deepseek-ai/schemastery')) {
