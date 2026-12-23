@@ -130,7 +130,7 @@ function target(ctx, configPath, config) {
   const rows = registry(ctx)
   const options = resolveConfiguration({ configPath, useLegacyEnvironment: false })
   const privateState = config.stateDir ?? options.config.stateDir
-  const namespace = dshProfileNamespace(process.env, ctx.profile?.id ?? ctx.get?.('profile')?.id)
+  const namespace = dshProfileNamespace(process.env, config.profileId)
   const saved = dshHistorySettings(config)?.sources ?? []
   return {
     stateDir: join(privateState, 'history', 'dsh', namespace),
