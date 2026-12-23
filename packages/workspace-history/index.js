@@ -4,6 +4,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import z from './vendor/dsh/schemastery/lib/index.mjs'
 import {
   defaultConfigPath, detectCodexLocations, dshHistorySettings, dshProfileNamespace,
   historyScopeFromNative, nativeWorkspaceRecords, readConfiguration, resolveConfiguration, saveDshHistorySettings,
@@ -19,6 +20,10 @@ const ROUTES = {
 
 export const name = 'agent-interop-workspace-history'
 export const inject = { connection: { required: true }, workspaceRegistry: { required: false } }
+export const Config = z.object({
+  configPath: z.string().description('Optional absolute path to the shared AgentInterop configuration file.'),
+  profileId: z.string().description('Stable DSH profile identity for the disposable history index. Usually supplied by DSH.'),
+})
 
 let refreshing
 
