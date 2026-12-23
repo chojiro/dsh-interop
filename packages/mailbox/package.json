@@ -1,0 +1,30 @@
+{
+  "name": "@agent-interop/mailbox",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Filesystem task and review messages shared by cooperating agents.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chojiro/interop.git",
+    "directory": "packages/mailbox"
+  },
+  "homepage": "https://github.com/chojiro/interop/tree/main/packages/mailbox#readme",
+  "bugs": "https://github.com/chojiro/interop/issues",
+  "engines": {
+    "node": ">=24.24.0"
+  },
+  "bin": {
+    "agent-interop-mailbox": "./cli.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@agent-interop/core": "workspace:*"
+  },
+  "files": [
+    "*.js",
+    "README.md"
+  ]
+}

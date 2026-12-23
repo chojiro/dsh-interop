@@ -6,17 +6,23 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chojiro/dsh-interop.git",
+    "url": "git+https://github.com/chojiro/interop.git",
     "directory": "packages/workspace-history"
   },
-  "homepage": "https://github.com/chojiro/dsh-interop/tree/main/packages/workspace-history#readme",
-  "bugs": "https://github.com/chojiro/dsh-interop/issues",
+  "homepage": "https://github.com/chojiro/interop/tree/main/packages/workspace-history#readme",
+  "bugs": "https://github.com/chojiro/interop/issues",
   "engines": {
     "node": ">=24.24.0",
     "dsh": "^0.3.0-rc.4"
   },
   "scripts": {
     "test": "node --test index.test.mjs"
+  },
+  "dependencies": {
+    "@agent-interop/core": "workspace:*",
+    "@agent-interop/history-core": "workspace:*",
+    "@agent-interop/setup": "workspace:*",
+    "@deepseek-ai/schemastery": "^3.20.1"
   },
   "exports": {
     ".": "./index.js",
@@ -30,8 +36,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg",
-    "runtime/*.mjs"
+    "icon.svg"
   ],
   "dsh": {
     "bundle": {

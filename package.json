@@ -1,0 +1,13 @@
+{
+  "name": "agent-interop",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@10.14.0",
+  "scripts": {
+    "test": "node --test packages/*/test/*.test.mjs packages/*/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=24.24.0"
+  }
+}

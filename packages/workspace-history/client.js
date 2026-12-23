@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({
       list: '/api/agent-interop-history/sessions',
       transcript: '/api/agent-interop-history/transcript',
       refresh: '/api/agent-interop-history/refresh',
+      settings: '/api/agent-interop-history/settings',
     }
 
     function createObservable(initial) {
@@ -116,6 +117,63 @@ window.__ModuleLoader__.load({
       .aih-status { margin: 24px 0; color: var(--dsw-alias-label-secondary); font-size: 14px; }
       .aih-error { color: var(--dsw-alias-label-primary); }
     `
+
+    function SettingsView(props) {
+      if (props.view === 'summary') return h('span', null, 'Configure the shared AgentInterop history locations.')
+      const [state, setState] = React.useState(null)
+      const [draft, setDraft] = React.useState({ codexRoot: '', dshRoot: '', catalog: '', mailboxRoot: '' })
+      const [message, setMessage] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const id = React.useId()
+      const applyState = next => {
+        setState(next)
+        const sources = next.config?.history?.sources ?? []
+        setDraft({
+          codexRoot: sources.find(source => source.kind === 'codex')?.root ?? '',
+          dshRoot: sources.find(source => source.kind === 'dsh')?.root ?? '',
+          catalog: next.config?.history?.catalog ?? '',
+          mailboxRoot: next.config?.mailbox?.root ?? '',
+        })
+      }
+      React.useEffect(() => {
+        void readJson(ROUTES.settings).then(applyState).catch(error => setMessage(error.message))
+      }, [])
+      if (!state) return h('p', { role: 'status' }, message || 'Loading AgentInterop settings…')
+      const field = (name, label, optional) => h('div', { className: 'signet-settings-field' },
+        h('label', { htmlFor: id + name }, label),
+        h('input', {
+          id: id + name, type: 'text', value: draft[name], disabled: busy,
+          placeholder: state.proposals?.[name === 'codexRoot' ? 'codexRoot' : name === 'dshRoot' ? 'dshRoot' : '']?.value ?? '',
+          onChange: event => setDraft(current => ({ ...current, [name]: event.target.value })),
+        }))
+      return h('div', { className: 'signet-settings' },
+        h('p', { className: 'signet-settings-note' }, 'These locations are shared with the setup CLI, history MCP and mailbox. Paths stay on this machine.'),
+        h('div', { className: 'signet-settings-grid' },
+          field('codexRoot', 'Codex sessions directory', true),
+          field('dshRoot', 'DSH sessions directory', true),
+          field('catalog', 'Workspace catalog file'),
+          field('mailboxRoot', 'Mailbox directory', true)),
+        h('div', { className: 'signet-settings-actions' },
+          h('button', {
+            type: 'button', className: 'signet-settings-button', disabled: busy,
+            onClick: async () => {
+              setBusy(true)
+              setMessage('')
+              try {
+                applyState(await readJson(ROUTES.settings, {
+                  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(draft),
+                }))
+                setMessage('Saved. History will use the new locations on the next operation.')
+              } catch (error) {
+                setMessage(error.message)
+              } finally {
+                setBusy(false)
+              }
+            },
+          }, busy ? 'Saving…' : 'Save locations'),
+          h('span', { role: message ? 'status' : undefined, 'aria-live': 'polite' }, message)),
+        h('p', { className: 'signet-settings-hint' }, state.configPath))
+    }
 
     return {
       inject: ['slots', 'uiWorkspace', 'layout', 'configForms'],
@@ -335,6 +393,10 @@ window.__ModuleLoader__.load({
         }
 
         ctx.effect(() => ctx.uiWorkspace.registerSessionSource(source), 'agent-interop-history: session source')
+        ctx.effect(() => ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
+          name: 'plugins.row.config',
+          key: '@agent-interop/workspace-history#agent-interop-workspace-history',
+        }, SettingsView)), 'agent-interop-history: settings')
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main', key: PANEL_ID,
         }, HistoryViewer))

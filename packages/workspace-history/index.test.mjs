@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { writeConfiguration, replaceCatalogOwner } from '@agent-interop/core'
 
 const scratch = mkdtempSync(join(tmpdir(), 'agent-interop-plugin-'))
 const project = join(scratch, 'project')
@@ -26,21 +27,27 @@ writeFileSync(rollout, [
   '',
 ].map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n'))
 writeFileSync(join(codex, 'session_index.jsonl'), JSON.stringify({ id: session, thread_name: 'Plugin history' }) + '\n')
-writeFileSync(join(exchange, 'workspaces.json'), JSON.stringify({ projects: [{ id: 'plugin-fixture', roots: [project] }] }))
-
-const saved = {}
-for (const key of ['AGENT_INTEROP_ROOT', 'AGENT_INTEROP_PRIVATE', 'AGENT_INTEROP_CODEX', 'AGENT_INTEROP_DEEPSEEK']) saved[key] = process.env[key]
-delete process.env.AGENT_INTEROP_ROOT
-process.env.AGENT_INTEROP_PRIVATE = privateRoot
-process.env.AGENT_INTEROP_CODEX = codex
-process.env.AGENT_INTEROP_DEEPSEEK = deepseek
+const catalog = join(exchange, 'catalog.json')
+replaceCatalogOwner(catalog, 'manual', [{
+  id: 'plugin-fixture', name: 'Plugin fixture',
+  locations: [{ host: 'local', path: project, caseSensitive: process.platform !== 'win32' }],
+}])
+const configPath = join(scratch, 'config.json')
+writeConfiguration(configPath, {
+  version: 1,
+  stateDir: privateRoot,
+  history: {
+    catalog,
+    privacyPolicy: join(scratch, 'privacy.json'),
+    sources: [
+      { id: 'codex', kind: 'codex', root: codex },
+      { id: 'dsh', kind: 'dsh', root: deepseek },
+    ],
+  },
+})
 const { apply } = await import('./index.js')
 
 after(() => {
-  for (const [key, value] of Object.entries(saved)) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
   rmSync(scratch, { recursive: true, force: true })
 })
 
@@ -51,7 +58,7 @@ test('the host bundle refreshes, lists, and pages the indexed Codex transcript',
     connection: { fetch: { register(route) { routes.set(route.path, route); return () => {} } } },
     effect(callback) { const dispose = callback(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
   }
-  const dispose = apply(ctx)
+  const dispose = apply(ctx, { configPath })
   t.after(() => {
     for (const fn of disposers) fn()
     if (typeof dispose === 'function') dispose()
@@ -59,6 +66,7 @@ test('the host bundle refreshes, lists, and pages the indexed Codex transcript',
   assert.deepEqual([...routes.keys()].sort(), [
     '/api/agent-interop-history/refresh',
     '/api/agent-interop-history/sessions',
+    '/api/agent-interop-history/settings',
     '/api/agent-interop-history/transcript',
   ])
 
@@ -73,6 +81,9 @@ test('the host bundle refreshes, lists, and pages the indexed Codex transcript',
   assert.equal(listed.sessions[0].session, session)
   assert.equal(listed.sessions[0].title, 'Plugin history')
   assert.equal(listed.sessions[0].cwd, project)
+
+  const settings = await (await call('/api/agent-interop-history/settings')).json()
+  assert.equal(settings.config.history.catalog, catalog)
 
   const newest = await (await call('/api/agent-interop-history/transcript?session=' + session + '&limit=1')).json()
   assert.equal(newest.messages.length, 1)

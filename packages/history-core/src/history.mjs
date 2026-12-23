@@ -1,27 +1,34 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { readFile, mkdir } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { findWorkspace, readCatalog } from '@agent-interop/core';
 import { codexSource } from './history-codex.mjs';
 import { deepseekSource } from './history-deepseek.mjs';
-import { requireHistoryRuntime } from './history-runtime.mjs';
 
-requireHistoryRuntime();
+const runtimeText = process.argv[4];
+if (runtimeText === undefined) throw new Error('History requires a resolved runtime configuration');
+const runtime = JSON.parse(runtimeText);
+if (!isAbsolute(runtime.stateDir) || !isAbsolute(runtime.catalog) || !isAbsolute(runtime.privacyPolicy)) {
+  throw new Error('History runtime paths must be absolute');
+}
+if (!Array.isArray(runtime.sources) || runtime.sources.length === 0) throw new Error('History requires a configured source');
 
 const engineRevision = createHash('sha256')
   .update(readFileSync(new URL('./history.mjs', import.meta.url)))
   .update(readFileSync(new URL('./history-codex.mjs', import.meta.url)))
   .update(readFileSync(new URL('./history-deepseek.mjs', import.meta.url)))
-  .update(readFileSync(new URL('./history-runtime.mjs', import.meta.url)))
   .digest('hex').slice(0, 16);
 
-const cwd = process.cwd();
-const privateRoot = resolve(process.env.AGENT_INTEROP_PRIVATE ?? join(process.env.USERPROFILE ?? cwd, 'Documents', 'AgentInteropIndex'));
-const home = resolve(process.env.AGENT_INTEROP_CODEX ?? join(process.env.USERPROFILE ?? cwd, '.codex'));
-const deepseek = resolve(process.env.AGENT_INTEROP_DEEPSEEK ?? join(process.env.USERPROFILE ?? cwd, '.dsh', 'sessions'));
-const exchange = resolve(process.env.AGENT_INTEROP_ROOT ?? join(privateRoot, '..', 'AgentInterop'));
-const adapters = [codexSource(home), deepseekSource(deepseek)];
+const privateRoot = runtime.stateDir;
+const catalog = readCatalog(runtime.catalog);
+const adapters = runtime.sources.map(source => {
+  if (isAbsolute(source.root) === false) throw new Error('History source roots must be absolute');
+  if (source.kind === 'codex') return codexSource(source.root);
+  if (source.kind === 'dsh') return deepseekSource(source.root);
+  throw new Error('Unknown history source kind');
+});
 
 if (process.argv[2] === 'status') {
   let text;
@@ -167,14 +174,9 @@ if (initializedIndex(databasePath)) {
   database.exec('CREATE UNIQUE INDEX IF NOT EXISTS transcript_items_record ON transcript_items(provider,session,record_id,part) WHERE record_id IS NOT NULL');
 }
 
-function projectFor(cwd, projects) {
-  const directory = normalize(cwd);
-  const matches = projects.flatMap(project => project.roots
-    .map(normalize).filter(root => root && (directory === root || directory.startsWith(root + '/')))
-    .map(root => ({ id: project.id, length: root.length })));
-  matches.sort((a, b) => b.length - a.length);
-  if (matches[0] && (matches[1]?.length !== matches[0].length || matches[0].id === matches[1].id)) return matches[0].id;
-  return 'unmapped';
+function projectFor(cwd) {
+  if (typeof cwd !== 'string' || cwd === '') return 'unmapped';
+  return findWorkspace(catalog, { path: cwd })?.id ?? 'unmapped';
 }
 
 function splitText(text) {
@@ -312,8 +314,8 @@ function isExcluded(meta, policy, source) {
 }
 
 async function refresh() {
-  const map = await json(join(exchange, 'workspaces.json'), { projects: [] });
-  const policy = await json(join(privateRoot, 'privacy.json'), { excludedProjects: [], excludedSessions: [] });
+  const map = catalog;
+  const policy = await json(runtime.privacyPolicy, { excludedProjects: [], excludedSessions: [] });
   if (!Array.isArray(policy.excludedProjects) || !Array.isArray(policy.excludedSessions)) throw new Error('Invalid privacy policy');
   const fingerprint = hash(JSON.stringify([4, map, policy, engineRevision]));
   const result = { changed: 0, unchanged: 0, removed: 0, failures: [] };
@@ -425,8 +427,8 @@ function criteria(input) {
 
 function verifyPrivacy() {
   return Promise.all([
-    json(join(exchange, 'workspaces.json'), { projects: [] }),
-    json(join(privateRoot, 'privacy.json'), { excludedProjects: [], excludedSessions: [] }),
+    Promise.resolve(catalog),
+    json(runtime.privacyPolicy, { excludedProjects: [], excludedSessions: [] }),
   ]).then(([map, policy]) => {
     const indexed = database.prepare("SELECT value FROM metadata WHERE key='fingerprint'").get()?.value;
     if (indexed !== hash(JSON.stringify([4, map, policy, engineRevision]))) throw new Error('Privacy or workspace policy or history code changed. Refresh the index before retrieving excerpts.');

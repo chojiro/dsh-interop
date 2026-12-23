@@ -1,0 +1,34 @@
+{
+  "name": "@agent-interop/setup",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Detect, validate and save shared AgentInterop locations.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chojiro/interop.git",
+    "directory": "packages/setup"
+  },
+  "homepage": "https://github.com/chojiro/interop/tree/main/packages/setup#readme",
+  "bugs": "https://github.com/chojiro/interop/issues",
+  "engines": {
+    "node": ">=24.24.0"
+  },
+  "bin": {
+    "agent-interop-setup": "./cli.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@agent-interop/core": "workspace:*"
+  },
+  "exports": {
+    ".": "./setup.js",
+    "./detect": "./detect.js"
+  },
+  "files": [
+    "*.js",
+    "README.md"
+  ]
+}

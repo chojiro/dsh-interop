@@ -1,0 +1,32 @@
+{
+  "name": "@agent-interop/history-core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Read-only transcript indexing and query engine used by AgentInterop clients.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chojiro/interop.git",
+    "directory": "packages/history-core"
+  },
+  "homepage": "https://github.com/chojiro/interop/tree/main/packages/history-core#readme",
+  "bugs": "https://github.com/chojiro/interop/issues",
+  "engines": {
+    "node": ">=24.24.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./engine": "./src/history.mjs"
+  },
+  "dependencies": {
+    "@agent-interop/core": "workspace:*"
+  },
+  "files": [
+    "index.js",
+    "src/*.mjs",
+    "README.md"
+  ]
+}

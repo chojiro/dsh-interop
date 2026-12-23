@@ -1,0 +1,30 @@
+{
+  "name": "@agent-interop/core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Shared configuration, platform locations and workspace identity for AgentInterop.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chojiro/interop.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/chojiro/interop/tree/main/packages/core#readme",
+  "bugs": "https://github.com/chojiro/interop/issues",
+  "engines": {
+    "node": ">=24.24.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./config": "./config.js",
+    "./locations": "./locations.js",
+    "./catalog": "./catalog.js"
+  },
+  "files": [
+    "*.js",
+    "README.md"
+  ]
+}

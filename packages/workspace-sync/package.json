@@ -1,0 +1,32 @@
+{
+  "name": "@agent-interop/workspace-sync",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Optional DSH workspace catalog export and one-time session attachment.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chojiro/interop.git",
+    "directory": "packages/workspace-sync"
+  },
+  "homepage": "https://github.com/chojiro/interop/tree/main/packages/workspace-sync#readme",
+  "bugs": "https://github.com/chojiro/interop/issues",
+  "engines": {
+    "node": ">=24.24.0",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "dependencies": {
+    "@agent-interop/core": "workspace:*",
+    "@deepseek-ai/schemastery": "^3.20.1"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "*.js",
+    "README.md"
+  ]
+}
