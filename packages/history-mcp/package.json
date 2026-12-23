@@ -1,6 +1,6 @@
 {
   "name": "@agent-interop/history-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Model Context Protocol access to read-only AgentInterop history.",
   "license": "MIT",
@@ -21,8 +21,8 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@agent-interop/core": "workspace:*",
-    "@agent-interop/history-core": "workspace:*"
+    "@agent-interop/core": "0.2.0",
+    "@agent-interop/history-core": "0.2.0"
   },
   "files": [
     "*.js",

@@ -1,6 +1,6 @@
 {
   "name": "@agent-interop/setup",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Detect, validate and save shared AgentInterop locations.",
   "license": "MIT",
@@ -21,7 +21,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@agent-interop/core": "workspace:*"
+    "@agent-interop/core": "0.2.0"
   },
   "exports": {
     ".": "./setup.js",

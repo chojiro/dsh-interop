@@ -5,7 +5,9 @@
   "license": "MIT",
   "packageManager": "pnpm@10.14.0",
   "scripts": {
-    "test": "node --test packages/*/test/*.test.mjs packages/*/*.test.mjs"
+    "test": "node --test packages/*/test/*.test.mjs packages/*/*.test.mjs",
+    "check:packages": "node scripts/check-packages.mjs",
+    "build:workspace-history": "node scripts/build-workspace-history.mjs"
   },
   "engines": {
     "node": ">=24.24.0"

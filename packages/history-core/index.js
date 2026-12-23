@@ -1,10 +1,9 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { InteropError } from '@agent-interop/core';
+import { InteropError, readCatalog } from '@agent-interop/core';
 
-const execute = promisify(execFile);
 const engine = fileURLToPath(new URL('./src/history.mjs', import.meta.url));
 
 /** A worker failure whose message is safe to show as an operation diagnostic. */
@@ -48,17 +47,60 @@ export function historyRuntime(config, configPath = join(config.stateDir, 'confi
  * @returns parsed worker result
  */
 export async function runHistory(runtime, command, input = {}, options = {}) {
-  const stdin = [command, JSON.stringify(input), JSON.stringify(runtime)];
-  try {
-    const { stdout } = await execute(process.execPath, ['--no-warnings', engine, ...stdin], {
-      env: process.env,
-      timeout: options.timeout ?? (command === 'refresh' ? 3_600_000 : 120_000),
-      maxBuffer: 64 * 1024 * 1024,
-      windowsHide: true,
+  const target = historyTarget(runtime);
+  const payload = JSON.stringify({ version: 2, command, input, target });
+  return await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--no-warnings', engine], {
+      env: process.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
-    return JSON.parse(stdout);
-  } catch (error) {
-    const line = String(error.stderr ?? '').trim().split(/\r?\n/).filter(Boolean).at(-1);
-    throw new HistoryOperationError(line ?? 'History operation failed', { cause: error });
+    const chunks = [];
+    const errors = [];
+    let size = 0;
+    const timer = setTimeout(() => child.kill(), options.timeout ?? (command === 'refresh' ? 3_600_000 : 120_000));
+    child.stdout.on('data', chunk => {
+      size += chunk.length;
+      if (size > 64 * 1024 * 1024) child.kill();
+      else chunks.push(chunk);
+    });
+    child.stderr.on('data', chunk => errors.push(chunk));
+    child.on('error', error => { clearTimeout(timer); reject(new HistoryOperationError('History operation failed', { cause: error })); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        const lines = String(Buffer.concat(errors).toString()).trim().split(/\r?\n/).filter(Boolean);
+        reject(new HistoryOperationError(lines.at(-1) ?? 'History operation failed', { code: 'HISTORY_OPERATION_FAILED' }));
+        return;
+      }
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString())); }
+      catch { reject(new HistoryOperationError('History operation failed', { code: 'HISTORY_RESULT_INVALID' })); }
+    });
+    child.stdin.end(payload);
+  });
+}
+
+/**
+ * Resolve file inputs once in the parent. The worker receives values, not
+ * handles to DSH or configuration files. Callers with a native scope pass
+ * `workspaceScope` and `privacy` already read by the owning adapter.
+ */
+function historyTarget(runtime) {
+  const scope = runtime.workspaceScope ?? readCatalog(runtime.catalog);
+  let privacy = runtime.privacy;
+  if (privacy === undefined) {
+    privacy = { excludedProjects: [], excludedSessions: [] };
+    if (typeof runtime.privacyPolicy === 'string' && existsSync(runtime.privacyPolicy)) {
+      privacy = JSON.parse(readFileSync(runtime.privacyPolicy, 'utf8').replace(/^\uFEFF/, ''));
+    }
   }
+  if (!privacy || !Array.isArray(privacy.excludedProjects) || !Array.isArray(privacy.excludedSessions)) {
+    throw new InteropError('INTEROP_POLICY_INVALID', 'The privacy policy must contain excluded project and session lists');
+  }
+  return {
+    version: 2,
+    stateDir: runtime.stateDir,
+    sources: runtime.sources,
+    workspaceScope: scope,
+    privacy,
+    scopeMode: runtime.scopeMode === 'dsh' ? 'dsh' : 'catalog',
+  };
 }

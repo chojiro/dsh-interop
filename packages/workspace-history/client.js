@@ -54,14 +54,14 @@ window.__ModuleLoader__.load({
       const rows = []
       const seen = new Set()
       for (const row of payload && Array.isArray(payload.sessions) ? payload.sessions : []) {
-        if (!row || typeof row.session !== 'string' || typeof row.cwd !== 'string' || row.cwd === '') continue
+        if (!row || typeof row.session !== 'string' || typeof row.workspacePath !== 'string' || row.workspacePath === '') continue
         if (row.state !== 'indexed' && row.state !== 'partial') continue
         if (seen.has(row.session)) continue
         seen.add(row.session)
         rows.push({
           id: row.session,
           title: typeof row.title === 'string' && row.title !== '' ? row.title : 'Untitled Codex conversation',
-          workspacePath: row.cwd,
+          workspacePath: row.workspacePath,
           ...(typeof row.updated_at === 'string' && row.updated_at !== '' ? { updatedAt: row.updated_at } : {}),
         })
       }
@@ -119,64 +119,85 @@ window.__ModuleLoader__.load({
     `
 
     function SettingsView(props) {
-      if (props.view === 'summary') return h('span', null, 'Configure the shared AgentInterop history locations.')
+      if (props.view === 'summary') return h('span', null, 'Choose where to read external Codex conversations.')
       const [state, setState] = React.useState(null)
-      const [draft, setDraft] = React.useState({ codexRoot: '', dshRoot: '', catalog: '', mailboxRoot: '' })
+      const [roots, setRoots] = React.useState([])
+      const [manual, setManual] = React.useState('')
+      const [excluded, setExcluded] = React.useState([])
       const [message, setMessage] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const id = React.useId()
       const applyState = next => {
         setState(next)
-        const sources = next.config?.history?.sources ?? []
-        setDraft({
-          codexRoot: sources.find(source => source.kind === 'codex')?.root ?? '',
-          dshRoot: sources.find(source => source.kind === 'dsh')?.root ?? '',
-          catalog: next.config?.history?.catalog ?? '',
-          mailboxRoot: next.config?.mailbox?.root ?? '',
-        })
+        setRoots((next.sources || []).filter(source => source.enabled).map(source => source.root))
+        setExcluded(next.excludedWorkspaceIds || [])
       }
       React.useEffect(() => {
         void readJson(ROUTES.settings).then(applyState).catch(error => setMessage(error.message))
       }, [])
       if (!state) return h('p', { role: 'status' }, message || 'Loading AgentInterop settings…')
-      const field = (name, label, optional) => h('div', { className: 'signet-settings-field' },
-        h('label', { htmlFor: id + name }, label),
-        h('input', {
-          id: id + name, type: 'text', value: draft[name], disabled: busy,
-          placeholder: state.proposals?.[name === 'codexRoot' ? 'codexRoot' : name === 'dshRoot' ? 'dshRoot' : '']?.value ?? '',
-          onChange: event => setDraft(current => ({ ...current, [name]: event.target.value })),
-        }))
+      const toggleRoot = (path, checked) => setRoots(current => checked
+        ? (current.includes(path) ? current : [...current, path]) : current.filter(value => value !== path))
+      const toggleExcluded = (workspaceId, checked) => setExcluded(current => checked
+        ? [...new Set([...current, workspaceId])] : current.filter(value => value !== workspaceId))
       return h('div', { className: 'signet-settings' },
-        h('p', { className: 'signet-settings-note' }, 'These locations are shared with the setup CLI, history MCP and mailbox. Paths stay on this machine.'),
-        h('div', { className: 'signet-settings-grid' },
-          field('codexRoot', 'Codex sessions directory', true),
-          field('dshRoot', 'DSH sessions directory', true),
-          field('catalog', 'Workspace catalog file'),
-          field('mailboxRoot', 'Mailbox directory', true)),
+        h('p', { className: 'signet-settings-note' }, 'Choose Codex sessions to read. Matching conversations appear only under workspaces already in DSH; no workspace map file is needed. Paths stay on this machine.'),
+        state.migration && h('p', { role: 'status' }, state.migration),
+        h('h3', null, 'Codex sessions locations'),
+        (state.proposals || []).map(candidate => h('label', { key: candidate.path, style: { display: 'block' } },
+          h('input', {
+            type: 'checkbox', checked: roots.includes(candidate.path), disabled: busy || !candidate.available,
+            onChange: event => toggleRoot(candidate.path, event.target.checked),
+          }),
+          ' ', candidate.path, ' — ', candidate.evidence, candidate.available ? '' : ' (not found)')),
+        h('div', { className: 'signet-settings-field' },
+          h('label', { htmlFor: id + 'manual' }, 'Another Codex sessions directory'),
+          h('input', {
+            id: id + 'manual', type: 'text', value: manual, disabled: busy,
+            placeholder: 'Absolute directory path', onChange: event => setManual(event.target.value),
+          }),
+          h('button', {
+            type: 'button', className: 'signet-settings-button', disabled: busy || manual.trim() === '',
+            onClick: () => { toggleRoot(manual.trim(), true); setManual('') },
+          }, 'Add')),
+        roots.length > 0 && h('ul', null, roots.map(root => h('li', { key: root },
+          root, ' ', h('button', { type: 'button', disabled: busy, onClick: () => toggleRoot(root, false) }, 'Remove')))),
+        h('h3', null, 'Current DSH workspaces'),
+        state.registry?.available === false && h('p', { role: 'alert' }, 'DSH workspaces are unavailable: ' + state.registry.error + '. History will not be read or cleared.'),
+        state.emptyRegistry && h('p', null, 'There are no DSH workspaces yet. You can save this location; nothing is indexed until a workspace exists.'),
+        (state.workspaces || []).map(workspace => h('label', { key: workspace.id, style: { display: 'block' } },
+          h('input', {
+            type: 'checkbox', checked: excluded.includes(workspace.id), disabled: busy,
+            onChange: event => toggleExcluded(workspace.id, event.target.checked),
+          }),
+          ' Do not read ', workspace.title || workspace.id, ' — ', workspace.path)),
+        h('p', { className: 'signet-settings-hint' }, 'Adding a DSH workspace makes its matching conversations eligible. Removing a workspace or excluding it removes its indexed messages. Re-adding a directory creates a different workspace.'),
         h('div', { className: 'signet-settings-actions' },
           h('button', {
-            type: 'button', className: 'signet-settings-button', disabled: busy,
+            type: 'button', className: 'signet-settings-button', disabled: busy || roots.length === 0,
             onClick: async () => {
               setBusy(true)
               setMessage('')
               try {
                 applyState(await readJson(ROUTES.settings, {
-                  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(draft),
+                  method: 'POST', headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ roots, excludedWorkspaceIds: excluded }),
                 }))
-                setMessage('Saved. History will use the new locations on the next operation.')
+                setMessage('Saved. Matching conversations under current DSH workspaces will be read on the next refresh.')
+                globalThis.dispatchEvent(new Event('agent-interop-history-settings-changed'))
               } catch (error) {
                 setMessage(error.message)
               } finally {
                 setBusy(false)
               }
             },
-          }, busy ? 'Saving…' : 'Save locations'),
+          }, busy ? 'Saving…' : 'Confirm and enable history'),
           h('span', { role: message ? 'status' : undefined, 'aria-live': 'polite' }, message)),
         h('p', { className: 'signet-settings-hint' }, state.configPath))
     }
 
     return {
-      inject: ['slots', 'uiWorkspace', 'layout', 'configForms'],
+      inject: ['slots', 'uiWorkspace', 'workspaces', 'layout', 'configForms'],
       apply(ctx) {
         const sourceState = createObservable({ state: 'loading', items: [] })
         const chatSettings = ctx.configForms?.get?.('ui-chat')
@@ -187,6 +208,7 @@ window.__ModuleLoader__.load({
         let viewerGeneration = 0
         let disposed = false
         let lastRefresh = 0
+        let configured = false
 
         function isCurrent(generation) { return !disposed && generation === viewerGeneration }
 
@@ -194,7 +216,13 @@ window.__ModuleLoader__.load({
           try {
             const payload = await readJson(ROUTES.list)
             if (disposed) return
-            sourceState.set({ state: 'ready', items: rowsFrom(payload) })
+            configured = payload.configured === true
+            const failures = Array.isArray(payload.failures) ? payload.failures : []
+            sourceState.set({
+              state: failures.length > 0 ? 'error' : 'ready',
+              items: rowsFrom(payload),
+              ...(failures.length > 0 ? { error: 'A confirmed session location is unavailable. History is not being refreshed.' } : {}),
+            })
           } catch (error) {
             if (disposed) return
             const previous = sourceState.getSnapshot()
@@ -207,6 +235,8 @@ window.__ModuleLoader__.load({
 
         async function refreshIndex() {
           if (refreshInFlight !== undefined) return refreshInFlight
+          if (!configured) await loadSessions()
+          if (!configured) return
           lastRefresh = Date.now()
           if (sourceState.getSnapshot().items.length === 0) sourceState.set({ state: 'loading', items: [] })
           refreshInFlight = (async () => {
@@ -410,19 +440,24 @@ window.__ModuleLoader__.load({
           }
           syncFoldedReplies()
           const stopSettings = chatSettings?.subscribe?.(syncFoldedReplies)
+          const stopWorkspaces = ctx.workspaces?.list?.subscribe?.(() => { void refreshIndex() })
           const timer = globalThis.setInterval(() => {
             if (document.visibilityState === 'visible') void refreshIndex()
           }, 300_000)
           const focus = () => {
             if (Date.now() - lastRefresh >= 30_000) void refreshIndex()
           }
+          const settingsChanged = () => { void loadSessions().then(() => refreshIndex()) }
           globalThis.addEventListener('focus', focus)
+          globalThis.addEventListener('agent-interop-history-settings-changed', settingsChanged)
           return () => {
             disposed = true
             viewerGeneration++
             stopSettings?.()
+            stopWorkspaces?.()
             globalThis.clearInterval(timer)
             globalThis.removeEventListener('focus', focus)
+            globalThis.removeEventListener('agent-interop-history-settings-changed', settingsChanged)
           }
         }, 'agent-interop-history: refresh loop')
       },

@@ -1,19 +1,22 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { readFile, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { findWorkspace, readCatalog } from '@agent-interop/core';
+import { findWorkspace } from '@agent-interop/core';
 import { codexSource } from './history-codex.mjs';
 import { deepseekSource } from './history-deepseek.mjs';
 
-const runtimeText = process.argv[4];
-if (runtimeText === undefined) throw new Error('History requires a resolved runtime configuration');
-const runtime = JSON.parse(runtimeText);
-if (!isAbsolute(runtime.stateDir) || !isAbsolute(runtime.catalog) || !isAbsolute(runtime.privacyPolicy)) {
-  throw new Error('History runtime paths must be absolute');
+let request;
+try { request = JSON.parse(readFileSync(0, 'utf8')); }
+catch { throw new Error('History requires one JSON request on standard input'); }
+if (request?.version !== 2 || typeof request.command !== 'string') throw new Error('Unsupported history request');
+const runtime = request.target;
+if (!runtime || runtime.version !== 2 || !isAbsolute(runtime.stateDir)) {
+  throw new Error('History target must contain an absolute state directory');
 }
 if (!Array.isArray(runtime.sources) || runtime.sources.length === 0) throw new Error('History requires a configured source');
+if (!runtime.workspaceScope || !runtime.privacy) throw new Error('History requires a resolved workspace scope and privacy policy');
 
 const engineRevision = createHash('sha256')
   .update(readFileSync(new URL('./history.mjs', import.meta.url)))
@@ -22,7 +25,7 @@ const engineRevision = createHash('sha256')
   .digest('hex').slice(0, 16);
 
 const privateRoot = runtime.stateDir;
-const catalog = readCatalog(runtime.catalog);
+const catalog = runtime.workspaceScope;
 const adapters = runtime.sources.map(source => {
   if (isAbsolute(source.root) === false) throw new Error('History source roots must be absolute');
   if (source.kind === 'codex') return codexSource(source.root);
@@ -30,7 +33,7 @@ const adapters = runtime.sources.map(source => {
   throw new Error('Unknown history source kind');
 });
 
-if (process.argv[2] === 'status') {
+if (request.command === 'status') {
   let text;
   let code = 0;
   try {
@@ -85,11 +88,6 @@ function filter(value) {
     .trim();
 }
 
-async function json(path, fallback) {
-  try { return JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, '')); }
-  catch (error) { if (error.code === 'ENOENT') return fallback; throw error; }
-}
-
 const databasePath = join(privateRoot, 'transcripts.sqlite');
 await mkdir(privateRoot, { recursive: true });
 
@@ -118,7 +116,7 @@ function initializedIndex(path) {
 
 let database;
 if (initializedIndex(databasePath)) {
-  const readOnly = ['get_excerpt', 'list_sessions', 'get_transcript'].includes(process.argv[2]);
+  const readOnly = ['get_excerpt', 'list_sessions', 'get_transcript'].includes(request.command);
   database = new DatabaseSync(databasePath, { readOnly });
   database.exec(`PRAGMA busy_timeout = 1500;${readOnly ? '' : ' PRAGMA secure_delete = ON;'}`);
 } else {
@@ -235,6 +233,7 @@ async function ingest(adapter, file, old, map, policy, titles) {
   let title = append ? old.title : '';
   let issues = append ? old.issues - Number(old.state === 'partial') : 0;
   let state = 'indexed';
+  let eligible = runtime.scopeMode !== 'dsh' || (meta !== null && meta.project !== 'unmapped');
   const stage = database.prepare('INSERT INTO incoming VALUES (?,?,?,?,?,?,?)');
   const insertItem = database.prepare(`INSERT OR IGNORE INTO transcript_items
     (provider,session,ordinal,part,turn,timestamp,role,kind,data,record_id) VALUES (?,?,?,?,?,?,?,?,?,?)`);
@@ -244,6 +243,7 @@ async function ingest(adapter, file, old, map, policy, titles) {
   for await (const event of adapter.read(file, checkpoint)) {
     if (event.meta) {
       meta = { ...event.meta, project: projectFor(event.meta.cwd, map.projects), started: iso(event.meta.timestamp) };
+      eligible = runtime.scopeMode !== 'dsh' || meta.project !== 'unmapped';
       if (!append && !cleared) {
         remove(adapter.id, meta.session);
         cleared = true;
@@ -255,7 +255,7 @@ async function ingest(adapter, file, old, map, policy, titles) {
       if (event.issue === 'partial_line') state = 'partial';
     }
     if (event.turnBoundary) transcriptTurns.push(event.turnBoundary);
-    if (event.message && meta && !isExcluded(meta, policy, adapter.id)) {
+    if (event.message && meta && eligible && !isExcluded(meta, policy, adapter.id)) {
       const message = event.message;
       const text = filter(message.text);
       splitText(text).forEach((part, index) => {
@@ -278,6 +278,10 @@ async function ingest(adapter, file, old, map, policy, titles) {
     if (event.offset !== undefined) checkpoint = event;
   }
   if (!meta) throw new Error('unsupported_header');
+  if (!eligible) {
+    remove(adapter.id, meta.session);
+    return false;
+  }
   if (isExcluded(meta, policy, adapter.id)) {
     remove(adapter.id, meta.session);
     state = 'excluded';
@@ -305,6 +309,7 @@ async function ingest(adapter, file, old, map, policy, titles) {
       insertTurn.run(adapter.id, meta.session, turn.turn, turn.startedAt ?? null, turn.completedAt ?? null, turn.status);
     }
   }
+  return true;
 }
 
 function isExcluded(meta, policy, source) {
@@ -315,38 +320,33 @@ function isExcluded(meta, policy, source) {
 
 async function refresh() {
   const map = catalog;
-  const policy = await json(runtime.privacyPolicy, { excludedProjects: [], excludedSessions: [] });
+  const policy = runtime.privacy;
   if (!Array.isArray(policy.excludedProjects) || !Array.isArray(policy.excludedSessions)) throw new Error('Invalid privacy policy');
-  const fingerprint = hash(JSON.stringify([4, map, policy, engineRevision]));
+  const fingerprint = hash(JSON.stringify([4, map, policy, runtime.scopeMode, engineRevision]));
   const result = { changed: 0, unchanged: 0, removed: 0, failures: [] };
   database.exec('BEGIN IMMEDIATE');
   database.exec('CREATE TEMP TABLE IF NOT EXISTS incoming(ordinal INTEGER, part INTEGER, turn TEXT, timestamp TEXT, role TEXT, text TEXT, record_id TEXT)');
   try {
     const oldFingerprint = database.prepare("SELECT value FROM metadata WHERE key='fingerprint'").get()?.value;
     const rebuild = oldFingerprint !== fingerprint;
+    if (rebuild) {
+      // A policy or scope change must take effect even when a source cannot be
+      // read. Remove first, then discover what is still eligible.
+      for (const adapter of adapters) removeProvider(adapter.id);
+    }
     for (const adapter of adapters) {
-      let sourceRows = database.prepare('SELECT * FROM sources WHERE provider=?').all(adapter.id);
-      const rebuildProvider = rebuild && sourceRows.length > 0;
-      const priorSessionsByLocation = new Map(sourceRows.map(row => [row.location, row.session]));
-      const indexedSessions = new Set(database.prepare(`SELECT DISTINCT session FROM entries WHERE provider=?
-        UNION SELECT DISTINCT session FROM transcript_items WHERE provider=?`).all(adapter.id, adapter.id)
-        .map(row => row.session));
+      const sourceRows = database.prepare('SELECT * FROM sources WHERE provider=?').all(adapter.id);
       let titles;
       let files;
       try {
         titles = await adapter.titles();
         files = await adapter.discover();
       } catch (error) {
-        if (rebuildProvider) throw refreshIncomplete(adapter.id);
         database.prepare("UPDATE sources SET state='stale' WHERE provider=? AND state IN ('indexed','partial')").run(adapter.id);
         result.failures.push({ provider: adapter.id, session: null, issue: error.code ?? 'discovery_failed' });
         continue;
       }
       for (const [session, title] of titles) titles.set(session, filter(title).slice(0, 256));
-      if (rebuildProvider) {
-        removeProvider(adapter.id);
-        sourceRows = [];
-      }
       const locations = new Set(files.map(file => file.location));
       const known = new Map(sourceRows.map(row => [row.location, row]));
       const winner = new Map();
@@ -365,13 +365,12 @@ async function refresh() {
         }
         database.exec('SAVEPOINT source_update');
         try {
-          await ingest(adapter, file, old, map, policy, titles);
+          const stored = await ingest(adapter, file, old, map, policy, titles);
           database.exec('RELEASE source_update');
-          result.changed++;
+          if (stored) result.changed++;
+          else result.removed++;
         } catch (error) {
           database.exec('ROLLBACK TO source_update; RELEASE source_update');
-          const priorSession = priorSessionsByLocation.get(file.location);
-          if (rebuildProvider && (indexedSessions.has(priorSession) || indexedSessions.has(file.hint))) throw refreshIncomplete(adapter.id);
           const session = old?.session ?? file.hint;
           if (session) database.prepare("UPDATE sources SET state='stale' WHERE provider=? AND session=?").run(adapter.id, session);
           result.failures.push({ provider: adapter.id, session, issue: error.code ?? (error.message === 'unsupported_header' ? error.message : 'read_failed') });
@@ -393,6 +392,10 @@ async function refresh() {
     database.exec('ROLLBACK');
     throw error;
   }
+  if (fingerprint !== database.prepare("SELECT value FROM metadata WHERE key='fingerprint'").get()?.value) {
+    throw new Error('History fingerprint was not committed');
+  }
+  try { database.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* SQLite may be read-only for this operation */ }
   return result;
 }
 
@@ -426,13 +429,10 @@ function criteria(input) {
 }
 
 function verifyPrivacy() {
-  return Promise.all([
-    Promise.resolve(catalog),
-    json(runtime.privacyPolicy, { excludedProjects: [], excludedSessions: [] }),
-  ]).then(([map, policy]) => {
-    const indexed = database.prepare("SELECT value FROM metadata WHERE key='fingerprint'").get()?.value;
-    if (indexed !== hash(JSON.stringify([4, map, policy, engineRevision]))) throw new Error('Privacy or workspace policy or history code changed. Refresh the index before retrieving excerpts.');
-  });
+  const indexed = database.prepare("SELECT value FROM metadata WHERE key='fingerprint'").get()?.value;
+  if (indexed !== hash(JSON.stringify([4, catalog, runtime.privacy, runtime.scopeMode, engineRevision]))) {
+    throw new Error('Privacy or workspace policy or history code changed. Refresh the index before retrieving excerpts.');
+  }
 }
 
 async function search(input) {
@@ -483,15 +483,16 @@ function listSessions(input = {}) {
   if (provider !== undefined && (typeof provider !== 'string' || provider === '' || provider.length > 64)) throw new Error('Invalid provider');
   const providerClause = provider === undefined ? '' : ' AND s.provider=?';
   const rows = database.prepare(`
-    SELECT s.provider, s.session, s.title, s.cwd, s.started, s.state, s.issues,
+    SELECT s.provider, s.session, s.title, s.cwd, s.project, s.started, s.state, s.issues,
            COALESCE(MAX(e.timestamp), s.started) AS updated_at
     FROM sources s LEFT JOIN entries e ON e.provider=s.provider AND e.session=s.session
     WHERE s.state IN ('indexed','partial')${providerClause}
-    GROUP BY s.provider, s.session, s.title, s.cwd, s.started, s.state, s.issues
+    GROUP BY s.provider, s.session, s.title, s.cwd, s.project, s.started, s.state, s.issues
     ORDER BY updated_at DESC, s.provider, s.session
   `).all(...(provider === undefined ? [] : [provider]));
   return {
     last_refresh: status().last_refresh,
+    failures: statusOf(database).last_result?.failures ?? [],
     sessions: rows.map(row => ({ ...row })),
   };
 }
@@ -621,11 +622,10 @@ function safeError(error) {
 }
 
 try {
-  const [command, argument] = process.argv.slice(2);
+  const { command, input = {} } = request;
   const operation = command === 'refresh' ? refresh : Object.hasOwn(operations, command) && operations[command];
   if (!operation) throw new Error('Unknown command. Use refresh, search, get_excerpt, list_sessions, get_transcript, or status.');
-  const input = argument?.startsWith('@') ? (await readFile(argument.slice(1), 'utf8')).replace(/^\uFEFF/, '') : argument;
-  console.log(JSON.stringify(await operation(input ? JSON.parse(input) : {}), null, 2));
+  console.log(JSON.stringify(await operation(input), null, 2));
 } catch (error) {
   console.error(safeError(error));
   process.exitCode = 1;

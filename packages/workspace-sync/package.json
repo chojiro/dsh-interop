@@ -1,6 +1,6 @@
 {
   "name": "@agent-interop/workspace-sync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Optional DSH workspace catalog export and one-time session attachment.",
   "license": "MIT",
@@ -16,7 +16,7 @@
     "dsh": "^0.3.0-rc.4"
   },
   "dependencies": {
-    "@agent-interop/core": "workspace:*",
+    "@agent-interop/core": "0.2.0",
     "@deepseek-ai/schemastery": "^3.20.1"
   },
   "scripts": {

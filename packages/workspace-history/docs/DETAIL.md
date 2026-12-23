@@ -1,8 +1,9 @@
 # Agent workspace history
 
-This local bundle reads the shared AgentInterop history index and lists indexed
-Codex conversations under the workspace whose canonical directory matches the
-conversation's recorded working directory.
+This bundle reads the shared AgentInterop history engine and lists Codex
+conversations under the DSH workspace whose canonical directory contains their
+recorded working directory. Workspace identity comes from the running DSH
+registry, not an AgentInterop map file.
 
 ## What it shows
 
@@ -18,7 +19,8 @@ conversation's recorded working directory.
   (`Final answer only`).
 - Selecting any native Harness conversation returns to its normal Conversation
   panel.
-- The source refreshes when it loads, on window focus, and every five minutes.
+- The source refreshes when it loads, when DSH workspaces change, on window
+  focus, and every five minutes.
 - If the shared index fingerprint is stale, opening a transcript refreshes the
   index and retries once; a failed load leaves a Retry button in the viewer.
 
@@ -33,6 +35,12 @@ tool payloads do not enter full-text search. Tool arguments and outputs are
 capped at 8 KiB with a visible truncation marker so oversized rollouts do not
 leave the index refresh unable to finish within the host timeout.
 
-Only indexed Codex sessions with a recorded working directory that exactly
-matches a registered workspace are shown. Unmatched conversations remain
-searchable through the separate AgentInterop history tools.
+Only Codex sessions matched to a current DSH workspace are stored in this
+bundle's index. Unmatched conversations remain searchable through standalone
+AgentInterop tools when those are configured with their own catalog.
+
+An exclusion, disabled source, or removed workspace takes effect before the
+source is read again, so an unavailable directory cannot delay a privacy
+change. A missing source is reported as unavailable while an unavailable DSH
+workspace registry is never treated as an empty registry. The configured DSH
+settings remain when the bundle is removed or reinstalled.

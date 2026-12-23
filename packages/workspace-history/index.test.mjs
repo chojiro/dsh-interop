@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { writeConfiguration, replaceCatalogOwner } from '@agent-interop/core'
+import { readConfiguration, writeConfiguration } from '../core/index.js'
 
 const scratch = mkdtempSync(join(tmpdir(), 'agent-interop-plugin-'))
 const project = join(scratch, 'project')
@@ -27,24 +27,12 @@ writeFileSync(rollout, [
   '',
 ].map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n'))
 writeFileSync(join(codex, 'session_index.jsonl'), JSON.stringify({ id: session, thread_name: 'Plugin history' }) + '\n')
-const catalog = join(exchange, 'catalog.json')
-replaceCatalogOwner(catalog, 'manual', [{
-  id: 'plugin-fixture', name: 'Plugin fixture',
-  locations: [{ host: 'local', path: project, caseSensitive: process.platform !== 'win32' }],
-}])
 const configPath = join(scratch, 'config.json')
 writeConfiguration(configPath, {
   version: 1,
   stateDir: privateRoot,
-  history: {
-    catalog,
-    privacyPolicy: join(scratch, 'privacy.json'),
-    sources: [
-      { id: 'codex', kind: 'codex', root: codex },
-      { id: 'dsh', kind: 'dsh', root: deepseek },
-    ],
-  },
 })
+let nativeWorkspaces = [{ id: 'native-workspace', title: 'Plugin fixture', path: project }]
 const { apply } = await import('./index.js')
 
 after(() => {
@@ -56,9 +44,10 @@ test('the host bundle refreshes, lists, and pages the indexed Codex transcript',
   const disposers = []
   const ctx = {
     connection: { fetch: { register(route) { routes.set(route.path, route); return () => {} } } },
+    workspaceRegistry: { list: () => nativeWorkspaces },
     effect(callback) { const dispose = callback(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
   }
-  const dispose = apply(ctx, { configPath })
+  const dispose = apply(ctx, { configPath, profileId: 'test-profile' })
   t.after(() => {
     for (const fn of disposers) fn()
     if (typeof dispose === 'function') dispose()
@@ -72,6 +61,18 @@ test('the host bundle refreshes, lists, and pages the indexed Codex transcript',
 
   const call = async (path, init) => routes.get(path.split('?')[0]).fetch(new Request('http://host' + path, init))
   const before = readFileSync(rollout)
+  assert.deepEqual(await (await call('/api/agent-interop-history/sessions')).json(), {
+    configured: false, sessions: [], last_refresh: null,
+  })
+  const setup = await (await call('/api/agent-interop-history/settings')).json()
+  assert.equal(setup.configured, false)
+  assert.equal(setup.sources.length, 0)
+  assert.equal(setup.workspaces[0].id, 'native-workspace')
+  const saved = await (await call('/api/agent-interop-history/settings', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roots: [codex] }),
+  })).json()
+  assert.equal(saved.configured, true)
+  assert.equal(readConfiguration(configPath).history, undefined)
   assert.equal((await call('/api/agent-interop-history/refresh', { method: 'POST' })).status, 200)
   assert.equal(readFileSync(rollout).equals(before), true)
   assert.equal(statSync(rollout).size, before.length)
@@ -81,9 +82,11 @@ test('the host bundle refreshes, lists, and pages the indexed Codex transcript',
   assert.equal(listed.sessions[0].session, session)
   assert.equal(listed.sessions[0].title, 'Plugin history')
   assert.equal(listed.sessions[0].cwd, project)
+  assert.equal(listed.sessions[0].workspacePath, project)
 
   const settings = await (await call('/api/agent-interop-history/settings')).json()
-  assert.equal(settings.config.history.catalog, catalog)
+  assert.equal(settings.sources[0].root, codex)
+  assert.equal(settings.workspaces.length, 1)
 
   const newest = await (await call('/api/agent-interop-history/transcript?session=' + session + '&limit=1')).json()
   assert.equal(newest.messages.length, 1)

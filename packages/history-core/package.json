@@ -1,6 +1,6 @@
 {
   "name": "@agent-interop/history-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Read-only transcript indexing and query engine used by AgentInterop clients.",
   "license": "MIT",
@@ -22,7 +22,7 @@
     "./engine": "./src/history.mjs"
   },
   "dependencies": {
-    "@agent-interop/core": "workspace:*"
+    "@agent-interop/core": "0.2.0"
   },
   "files": [
     "index.js",

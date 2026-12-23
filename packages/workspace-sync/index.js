@@ -2,7 +2,7 @@ import z from '@deepseek-ai/schemastery';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { resolveConfiguration, replaceCatalogOwner } from '@agent-interop/core';
+import { dshWorkspaceKey, resolveConfiguration, replaceCatalogOwner } from '@agent-interop/core';
 
 export const name = 'agent-interop-workspaces';
 export const inject = ['workspaceRegistry', 'workspaceController', 'sessionPersistence'];
@@ -23,7 +23,7 @@ function nativeId(workspace) {
  */
 export function recordsFromRegistry(workspaces) {
   return workspaces.map(workspace => ({
-    id: `dsh:${nativeId(workspace)}`,
+    id: dshWorkspaceKey(nativeId(workspace)),
     name: workspace.title ?? nativeId(workspace),
     locations: [{
       host: 'local', path: workspace.path, caseSensitive: process.platform !== 'win32',
