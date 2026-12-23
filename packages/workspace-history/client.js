@@ -159,7 +159,17 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button', className: 'signet-settings-button', disabled: busy || manual.trim() === '',
             onClick: () => { toggleRoot(manual.trim(), true); setManual('') },
-          }, 'Add')),
+          }, 'Add'),
+          h('button', {
+            type: 'button', className: 'signet-settings-button', disabled: busy,
+            onClick: async () => {
+              setMessage('')
+              try {
+                const root = await props.pickDirectory()
+                if (root) toggleRoot(root, true)
+              } catch (error) { setMessage(error instanceof Error ? error.message : String(error)) }
+            },
+          }, 'Choose folder…')),
         roots.length > 0 && h('ul', null, roots.map(root => h('li', { key: root },
           root, ' ', h('button', { type: 'button', disabled: busy, onClick: () => toggleRoot(root, false) }, 'Remove')))),
         h('h3', null, 'Current DSH workspaces'),
@@ -197,7 +207,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'uiWorkspace', 'workspaces', 'layout', 'configForms'],
+      inject: ['slots', 'uiWorkspace', 'workspaces', 'layout', 'configForms', 'remote', 'remote.directoryPicker'],
       apply(ctx) {
         const sourceState = createObservable({ state: 'loading', items: [] })
         const chatSettings = ctx.configForms?.get?.('ui-chat')
@@ -423,10 +433,15 @@ window.__ModuleLoader__.load({
         }
 
         ctx.effect(() => ctx.uiWorkspace.registerSessionSource(source), 'agent-interop-history: session source')
+        const pickDirectory = async () => {
+          const result = await ctx.remote.directoryPicker.pick()
+          if (!result.ok) throw new Error(result.error?.message || 'The DSH directory picker could not open')
+          return result.value
+        }
         ctx.effect(() => ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
           name: 'plugins.row.config',
           key: '@agent-interop/workspace-history#agent-interop-workspace-history',
-        }, SettingsView)), 'agent-interop-history: settings')
+        }, props => h(SettingsView, { ...props, pickDirectory }))), 'agent-interop-history: settings')
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main', key: PANEL_ID,
         }, HistoryViewer))
