@@ -63,21 +63,30 @@ test('the host bundle refreshes, lists, and pages the indexed Codex transcript',
   const before = readFileSync(rollout)
   assert.deepEqual(await (await call('/api/agent-interop-history/sessions')).json(), {
     configured: false, sessions: [], last_refresh: null,
+    failures: [], discovered: null, unmatched: [], sources: [],
+    readiness: 'needs-setup', verification: { verified: false },
   })
   const setup = await (await call('/api/agent-interop-history/settings')).json()
   assert.equal(setup.configured, false)
+  assert.equal(setup.readiness, 'needs-setup')
   assert.equal(setup.sources.length, 0)
   assert.equal(setup.workspaces[0].id, 'native-workspace')
   const saved = await (await call('/api/agent-interop-history/settings', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roots: [codex] }),
   })).json()
   assert.equal(saved.configured, true)
+  assert.equal(saved.readiness, 'starting')
   assert.equal(readConfiguration(configPath).history, undefined)
-  assert.equal((await call('/api/agent-interop-history/refresh', { method: 'POST' })).status, 200)
+  const refreshed = await (await call('/api/agent-interop-history/refresh', { method: 'POST' })).json()
+  assert.equal(refreshed.discovered, 1)
+  assert.deepEqual(refreshed.unmatched, [])
   assert.equal(readFileSync(rollout).equals(before), true)
   assert.equal(statSync(rollout).size, before.length)
 
   const listed = await (await call('/api/agent-interop-history/sessions')).json()
+  assert.equal(listed.discovered, 1)
+  assert.equal(listed.readiness, 'starting')
+  assert.equal(listed.verification.verified, false)
   assert.equal(listed.sessions.length, 1)
   assert.equal(listed.sessions[0].session, session)
   assert.equal(listed.sessions[0].title, 'Plugin history')
@@ -100,6 +109,11 @@ test('the host bundle refreshes, lists, and pages the indexed Codex transcript',
   assert.match(older.messages[0].text, /\[redacted\]/)
   assert.doesNotMatch(older.messages[0].text, /sk-plugin/)
   assert.equal(older.has_more, false)
+
+  const verified = await (await call('/api/agent-interop-history/sessions')).json()
+  assert.equal(verified.readiness, 'ready')
+  assert.equal(verified.verification.verified, true)
+  assert.equal(verified.verification.session, session)
 
   assert.equal((await call('/api/agent-interop-history/transcript?session=' + session + '&limit=0')).status, 400)
   assert.equal((await call('/api/agent-interop-history/transcript')).status, 400)

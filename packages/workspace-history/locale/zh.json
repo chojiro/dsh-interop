@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "智能体工作区历史",
-    "description": "在匹配的工作区节点下显示只读的 Codex 对话。",
+    "description": "引导选择本地 Codex 文件夹，验证只读预览，并在匹配的 DSH 工作区下显示历史。",
     "detail": "docs/DETAIL.md"
   }
 }

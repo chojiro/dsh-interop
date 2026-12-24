@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Agent workspace history",
-    "description": "Shows read-only Codex conversations under the matching workspace tree nodes.",
+    "description": "Guides a local Codex folder choice, verifies a read-only preview, and shows matching history under DSH workspaces.",
     "detail": "docs/DETAIL.md"
   }
 }

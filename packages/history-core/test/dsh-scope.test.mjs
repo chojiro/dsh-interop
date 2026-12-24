@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { runHistory } from '../index.js'
@@ -50,7 +50,15 @@ test('a DSH scope stores matched sessions only and removes them when privacy or 
 
   const first = await runHistory(target, 'refresh')
   assert.equal(first.changed, 1)
-  assert.deepEqual((await runHistory(target, 'list_sessions', { provider: 'codex' })).sessions.map(row => row.session), [matched])
+  assert.equal(first.discovered, 2)
+  assert.equal(first.unmatched.length, 1)
+  assert.equal(basename(first.unmatched[0].cwd), 'outside')
+  assert.equal(first.unmatched[0].count, 1)
+  const listed = await runHistory(target, 'list_sessions', { provider: 'codex' })
+  assert.deepEqual(listed.sessions.map(row => row.session), [matched])
+  assert.equal(listed.discovered, 2)
+  assert.deepEqual(listed.unmatched, first.unmatched)
+  assert.deepEqual(listed.sources, [{ provider: 'codex', state: 'indexed', sessions: 1, issues: 0 }])
   let database = new DatabaseSync(join(target.stateDir, 'transcripts.sqlite'), { readOnly: true })
   assert.equal(database.prepare('SELECT count(*) AS n FROM entries').get().n > 0, true)
   assert.equal(database.prepare('SELECT count(*) AS n FROM entries WHERE text LIKE ?').get('%unmatched private marker%').n, 0)
@@ -58,14 +66,20 @@ test('a DSH scope stores matched sessions only and removes them when privacy or 
 
   const excluded = { ...target, privacy: { excludedProjects: ['dsh:native-one'], excludedSessions: [] } }
   await runHistory(excluded, 'refresh')
-  assert.equal((await runHistory(excluded, 'list_sessions', { provider: 'codex' })).sessions.length, 0)
+  const excludedList = await runHistory(excluded, 'list_sessions', { provider: 'codex' })
+  assert.equal(excludedList.sessions.length, 0)
+  assert.equal(excludedList.sources.find(row => row.provider === 'codex' && row.state === 'excluded').sessions, 1)
+  assert.deepEqual(excludedList.unmatched, first.unmatched)
   database = new DatabaseSync(join(target.stateDir, 'transcripts.sqlite'), { readOnly: true })
   assert.equal(database.prepare('SELECT count(*) AS n FROM entries').get().n, 0)
   database.close()
 
   const noWorkspaces = { ...target, workspaceScope: { version: 1, revision: 0, owners: { dsh: { workspaces: [] } } } }
   await runHistory(noWorkspaces, 'refresh')
-  assert.equal((await runHistory(noWorkspaces, 'list_sessions', { provider: 'codex' })).sessions.length, 0)
+  const none = await runHistory(noWorkspaces, 'list_sessions', { provider: 'codex' })
+  assert.equal(none.sessions.length, 0)
+  assert.equal(none.discovered, 2)
+  assert.deepEqual(none.unmatched.map(row => basename(row.cwd)).sort(), ['outside', 'project'])
   await runHistory(target, 'refresh')
   assert.deepEqual((await runHistory(target, 'list_sessions', { provider: 'codex' })).sessions.map(row => row.session), [matched])
 })

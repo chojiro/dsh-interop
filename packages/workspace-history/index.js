@@ -17,6 +17,7 @@ const ROUTES = {
   refresh: '/api/agent-interop-history/refresh',
   settings: '/api/agent-interop-history/settings',
 }
+const PACKAGE_NAME = '@agent-interop/workspace-history'
 
 export const name = 'agent-interop-workspace-history'
 export const inject = { connection: { required: true }, workspaceRegistry: { required: false } }
@@ -34,14 +35,20 @@ function response(status, body) {
   })
 }
 
-function problem(error) {
+function problemStatus(error) {
   const message = String(error?.message ?? error)
-  const status = error?.code === 'DSH_WORKSPACE_REGISTRY_UNAVAILABLE' ? 503
+  return error?.code === 'DSH_WORKSPACE_REGISTRY_UNAVAILABLE' ? 503
     : error?.code === 'INTEROP_CONFIG_REQUIRED' || /Confirm at least one/.test(message) ? 428
       : error?.code === 'INTEROP_CONFIG_INVALID' || error?.code === 'INTEROP_CATALOG_MISSING' ? 409
-        : /Session unavailable/.test(message) ? 404
-          : /^(Invalid |Copy |Expected an object|limit )/.test(message) ? 400
-            : 500
+        : /^Privacy or workspace policy|^History fingerprint was not committed/.test(message) ? 409
+          : /Session unavailable/.test(message) ? 404
+            : /^(Invalid |Copy |Expected an object|limit )/.test(message) ? 400
+              : 500
+}
+
+function problem(error) {
+  const status = problemStatus(error)
+  const message = String(error?.message ?? error)
   return response(status, {
     error: message, ...(error?.code ? { code: error.code } : {}),
     ...(error?.details?.missing ? { missing: error.details.missing } : {}),
@@ -162,7 +169,10 @@ function refresh(ctx, configPath) {
 async function listSessions(ctx, configPath) {
   const state = settings(configPath)
   if (!dshHistorySettings(state.config)?.sources.some(source => source.enabled)) {
-    return { configured: false, sessions: [], last_refresh: null }
+    return {
+      configured: false, sessions: [], last_refresh: null,
+      failures: [], discovered: null, unmatched: [], sources: [],
+    }
   }
   const result = await run(ctx, state.configPath, 'list_sessions', { provider: 'codex' })
   const byId = new Map(nativeWorkspaceRecords(registry(ctx)).map(row => [row.id, row]))
@@ -202,6 +212,81 @@ async function transcript(ctx, configPath, request) {
  * @param config optional config path and stable profile id
  */
 export function apply(ctx, config = {}) {
+  let readiness
+  let readinessState
+  try {
+    const state = settings(config.configPath)
+    readinessState = dshHistorySettings(state.config)?.sources.some(source => source.enabled)
+      ? 'starting' : 'needs-setup'
+  } catch {
+    readinessState = 'misconfigured'
+  }
+  let verified
+  let transcriptFailed = false
+  let lastPayload
+
+  const updateReadiness = next => {
+    if (next === readinessState) return
+    readinessState = next
+    try { readiness?.update(next) } catch (error) {
+      console.warn('agent-interop history could not update feature readiness:', error)
+    }
+  }
+  const readinessForError = error => {
+    const status = problemStatus(error)
+    if (status === 400) return undefined
+    if (status === 428) return 'needs-setup'
+    if (status === 409) return 'misconfigured'
+    return 'unavailable'
+  }
+  const eligibleRows = payload => (Array.isArray(payload.sessions) ? payload.sessions : [])
+    .filter(row => typeof row.workspacePath === 'string' && row.workspacePath !== '')
+  const excludedSessions = payload => (Array.isArray(payload.sources) ? payload.sources : [])
+    .filter(row => row.state === 'excluded')
+    .reduce((count, row) => count + (Number(row.sessions) || 0), 0)
+  const computeReadiness = payload => {
+    if (payload.configured !== true) return 'needs-setup'
+    const failures = Array.isArray(payload.failures) ? payload.failures : []
+    if (failures.length > 0) return 'unavailable'
+    if (transcriptFailed) return 'unavailable'
+    const eligible = eligibleRows(payload)
+    if (verified && !eligible.some(row => row.session === verified.session)) verified = undefined
+    if (eligible.length > 0) return verified ? 'ready' : 'starting'
+    if (payload.discovered === 0) return 'needs-setup'
+    if (Array.isArray(payload.unmatched) && payload.unmatched.length > 0) return 'needs-setup'
+    if (excludedSessions(payload) > 0) return 'needs-setup'
+    return typeof payload.discovered === 'number' ? 'needs-setup' : 'starting'
+  }
+  const decorate = payload => {
+    lastPayload = payload
+    const next = computeReadiness(payload)
+    updateReadiness(next)
+    return {
+      ...payload,
+      readiness: next,
+      verification: verified
+        ? { verified: true, session: verified.session, at: verified.at }
+        : { verified: false },
+    }
+  }
+
+  ctx.effect(() => {
+    try {
+      const manager = ctx.get?.('pluginManager')
+      if (typeof manager?.registerFeatureReadiness === 'function') {
+        readiness = manager.registerFeatureReadiness(PACKAGE_NAME, readinessState)
+      }
+    } catch (error) {
+      console.warn('agent-interop history could not register feature readiness:', error)
+    }
+    return () => {
+      try { readiness?.dispose() } catch (error) {
+        console.warn('agent-interop history could not dispose feature readiness:', error)
+      }
+      readiness = undefined
+    }
+  }, 'agent-interop-history: readiness')
+
   const route = (path, method, fetch) => ctx.effect(() => ctx.connection.fetch.register({
     path, methods: [method], requestBody: 'buffered',
     fetch: async request => {
@@ -209,14 +294,54 @@ export function apply(ctx, config = {}) {
     },
   }), `agent-interop-history: ${path}`)
 
-  route(ROUTES.list, 'GET', () => listSessions(ctx, config.configPath))
-  route(ROUTES.transcript, 'GET', request => transcript(ctx, config.configPath, request))
-  route(ROUTES.refresh, 'POST', () => refresh(ctx, config.configPath))
+  route(ROUTES.list, 'GET', async () => {
+    try {
+      return decorate(await listSessions(ctx, config.configPath))
+    } catch (error) {
+      const next = readinessForError(error)
+      if (next) updateReadiness(next)
+      throw error
+    }
+  })
+  route(ROUTES.transcript, 'GET', async request => {
+    try {
+      const result = await transcript(ctx, config.configPath, request)
+      if (typeof result?.session === 'string' && result.session !== '') {
+        verified = { session: result.session, at: new Date().toISOString() }
+        transcriptFailed = false
+        const failures = Array.isArray(lastPayload?.failures) ? lastPayload.failures : []
+        updateReadiness(failures.length > 0 ? 'unavailable' : 'ready')
+      }
+      return result
+    } catch (error) {
+      if (problemStatus(error) !== 400) {
+        verified = undefined
+        transcriptFailed = true
+        updateReadiness(problemStatus(error) === 428 ? 'needs-setup' : 'unavailable')
+      }
+      throw error
+    }
+  })
+  route(ROUTES.refresh, 'POST', async () => {
+    updateReadiness('indexing')
+    transcriptFailed = false
+    try {
+      const result = await refresh(ctx, config.configPath)
+      decorate(await listSessions(ctx, config.configPath))
+      return result
+    } catch (error) {
+      const next = readinessForError(error)
+      if (next) updateReadiness(next)
+      throw error
+    }
+  })
   ctx.effect(() => ctx.connection.fetch.register({
     path: ROUTES.settings, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async request => {
       try {
-        if (request.method === 'GET') return response(200, settingsView(ctx, config.configPath))
+        if (request.method === 'GET') {
+          return response(200, { ...settingsView(ctx, config.configPath), readiness: readinessState })
+        }
         const input = await request.json()
         let currentWorkspaceIds = []
         try { currentWorkspaceIds = registry(ctx).map(row => row.id ?? row.workspaceId) } catch { /* keep none: never infer removal */ }
@@ -226,9 +351,17 @@ export function apply(ctx, config = {}) {
           ...(Array.isArray(input.excludedWorkspaceIds)
             ? { excludedWorkspaceIds: input.excludedWorkspaceIds, currentWorkspaceIds } : {}),
         })
+        verified = undefined
+        transcriptFailed = false
+        lastPayload = undefined
+        updateReadiness('starting')
         refreshing = undefined
-        return response(200, settingsView(ctx, config.configPath))
-      } catch (error) { return problem(error) }
+        return response(200, { ...settingsView(ctx, config.configPath), readiness: readinessState })
+      } catch (error) {
+        const next = readinessForError(error)
+        if (next) updateReadiness(next)
+        return problem(error)
+      }
     },
   }), 'agent-interop-history: settings')
 }

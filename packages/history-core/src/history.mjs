@@ -221,7 +221,7 @@ function refreshIncomplete(provider) {
   return error;
 }
 
-async function ingest(adapter, file, old, map, policy, titles) {
+async function ingest(adapter, file, old, map, policy, titles, unmatchedCwds) {
   const append = old && file.appendable && old.offset > 0 && file.size > old.size
     && hash(await adapter.anchor(file, old.offset)) === old.anchor;
   let checkpoint = append
@@ -279,6 +279,10 @@ async function ingest(adapter, file, old, map, policy, titles) {
   }
   if (!meta) throw new Error('unsupported_header');
   if (!eligible) {
+    if (typeof meta.cwd === 'string' && meta.cwd !== '') {
+      const cwd = canonicalCwd(meta.cwd);
+      unmatchedCwds.set(cwd, (unmatchedCwds.get(cwd) ?? 0) + 1);
+    }
     remove(adapter.id, meta.session);
     return false;
   }
@@ -323,7 +327,8 @@ async function refresh() {
   const policy = runtime.privacy;
   if (!Array.isArray(policy.excludedProjects) || !Array.isArray(policy.excludedSessions)) throw new Error('Invalid privacy policy');
   const fingerprint = hash(JSON.stringify([4, map, policy, runtime.scopeMode, engineRevision]));
-  const result = { changed: 0, unchanged: 0, removed: 0, failures: [] };
+  const result = { changed: 0, unchanged: 0, removed: 0, discovered: 0, unmatched: [], failures: [] };
+  const unmatchedCwds = new Map();
   database.exec('BEGIN IMMEDIATE');
   database.exec('CREATE TEMP TABLE IF NOT EXISTS incoming(ordinal INTEGER, part INTEGER, turn TEXT, timestamp TEXT, role TEXT, text TEXT, record_id TEXT)');
   try {
@@ -355,6 +360,7 @@ async function refresh() {
         const previous = winner.get(key);
         if (!previous || file.modified > previous.modified) winner.set(key, file);
       }
+      result.discovered += winner.size;
       for (const file of winner.values()) {
         const old = known.get(file.location);
         if (old?.modified === file.modified && old.size === file.size && old.state !== 'stale') {
@@ -365,7 +371,7 @@ async function refresh() {
         }
         database.exec('SAVEPOINT source_update');
         try {
-          const stored = await ingest(adapter, file, old, map, policy, titles);
+          const stored = await ingest(adapter, file, old, map, policy, titles, unmatchedCwds);
           database.exec('RELEASE source_update');
           if (stored) result.changed++;
           else result.removed++;
@@ -383,6 +389,9 @@ async function refresh() {
         }
       }
     }
+    result.unmatched = [...unmatchedCwds]
+      .map(([cwd, count]) => ({ cwd, count }))
+      .sort((left, right) => right.count - left.count || left.cwd.localeCompare(right.cwd));
     const save = database.prepare('INSERT OR REPLACE INTO metadata VALUES (?,?)');
     save.run('fingerprint', fingerprint);
     save.run('last_refresh', new Date().toISOString());
@@ -490,9 +499,14 @@ function listSessions(input = {}) {
     GROUP BY s.provider, s.session, s.title, s.cwd, s.project, s.started, s.state, s.issues
     ORDER BY updated_at DESC, s.provider, s.session
   `).all(...(provider === undefined ? [] : [provider]));
+  const info = statusOf(database);
+  const lastResult = info.last_result;
   return {
-    last_refresh: status().last_refresh,
-    failures: statusOf(database).last_result?.failures ?? [],
+    last_refresh: info.last_refresh,
+    failures: lastResult?.failures ?? [],
+    discovered: typeof lastResult?.discovered === 'number' ? lastResult.discovered : null,
+    unmatched: Array.isArray(lastResult?.unmatched) ? lastResult.unmatched : [],
+    sources: info.sources,
     sessions: rows.map(row => ({ ...row })),
   };
 }
