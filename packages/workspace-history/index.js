@@ -123,7 +123,7 @@ function settingsView(ctx, configPath) {
     sources: state.saved.sources,
     proposals,
     ...(hasLegacy ? {
-      migration: 'Standalone history configuration and its workspace catalog remain unchanged for MCP and the setup CLI. DSH matches its own live workspaces; confirm any Codex locations below to use them here.',
+      migration: 'Standalone history configuration and its workspace catalog remain unchanged for other AgentInterop tools. DSH matches its own live workspaces; confirm any Codex locations below to use them here.',
     } : {}),
     workspaces,
     excludedWorkspaceIds: workspaces.filter(row => policy(state.config, state.configPath)

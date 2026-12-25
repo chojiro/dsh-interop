@@ -9,6 +9,9 @@
     "check:packages": "node scripts/check-packages.mjs",
     "build:workspace-history": "node scripts/build-workspace-history.mjs"
   },
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "^3.20.1"
+  },
   "engines": {
     "node": ">=24.24.0"
   }

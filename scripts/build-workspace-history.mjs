@@ -19,7 +19,7 @@ for (const entry of readdirSync(join(root, 'packages', 'history-core', 'src'))) 
     .replaceAll("'@agent-interop/core'", "'../../core/index.js'")
   writeFileSync(join(destination, 'history-core', 'src', entry), source)
 }
-const dependencyRequire = createRequire(join(root, 'packages', 'workspace-sync', 'package.json'))
+const dependencyRequire = createRequire(join(root, 'package.json'))
 const schemaPackage = dependencyRequire.resolve('@deepseek-ai/schemastery/package.json')
 const schemaDirectory = dirname(schemaPackage)
 const cosmokitDirectory = dirname(dependencyRequire.resolve('@deepseek-ai/cosmokit/package.json', {

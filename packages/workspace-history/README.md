@@ -1,10 +1,14 @@
 # @agent-interop/workspace-history
 
-Optional DSH bundle that shows read-only Codex conversations under matching workspace nodes.
+Optional DSH bundle that shows Codex conversations under matching workspaces and lets DSH search earlier conversations when you allow it. DSH conversations already belong to DSH and its workspaces.
 
-The bundle reads local Codex sessions through the shared AgentInterop history package. It does not change source data or install a service. The browser integration requires the external-session source API in the [chojiro DSH fork baseline](https://github.com/chojiro/deepseek-harness/tree/main); upstream DSH 0.3.0-rc.4 does not include that API.
+The bundle reads local session files without changing them. It does not resume conversations, install another agent, or start a service. The browser integration requires the external-session source API in the [chojiro DSH fork baseline](https://github.com/chojiro/deepseek-harness/tree/main).
 
-The installed bundle contains its configuration and history runtime. It has no package-registry dependencies, so installing it from the catalog does not require separately publishing or downloading AgentInterop libraries. The shared packages remain the source for standalone tools; the bundle is built from them with `pnpm run build:workspace-history`.
+## Install
+
+The fork already includes the AgentInterop plugin catalog. Enable **Custom plugin indexes** under **Experimental** if needed, then find **Agent workspace history**, choose **Install**, and confirm the source DSH shows. No catalog address or separate download is needed.
+
+You can also install this directory directly with **Plugins → Add plugin**. Installing normally enables the bundle; disabling it leaves its files installed.
 
 ## First use
 
@@ -20,9 +24,23 @@ The Plugins page shows the same evidence through the host readiness service: `ne
 
 DSH settings are stored separately from standalone `setup` and `history-mcp` settings. Existing environment overrides, maps, privacy exclusions and indexes remain usable by those tools. DSH shows such settings as migration evidence instead of adopting them silently. A shared session exclusion and an exact `dsh:<workspace-id>` workspace exclusion apply across both views. Workspace exclusions and removals remove their indexed messages; a workspace removed and re-added is a new identity.
 
-The history worker receives a frozen workspace scope and privacy policy on each operation. It never reads a generated workspace snapshot. Its index is separate from the standalone index; it can be rebuilt without changing source transcripts.
+## Settings
 
-Install it from the fork plugin catalog at `https://chojiro.github.io/dsh-plugin-index/fork/index.json`, or install this directory directly with **Plugins → Add plugin**. DSH displays the exact Git source before installation. Installing normally enables the bundle; disabling it leaves its files installed.
+Open the plugin's settings row. A detected Codex sessions folder is only a suggestion: confirm it or choose another folder. Nothing is indexed until you save your choices.
+
+Search is off by default. **Let DSH search previous conversations** controls whether later prompts can use history. The source choices for **DeepSeek** and **Codex** are independent and also start off. Choose only the histories you want DSH to use in its answers. The settings explain what each choice reads, and unavailable folders are reported clearly rather than shown as empty history.
+
+The plugin contains its configuration and history reader. Enabling Codex as a source does not require downloading Codex or another AgentInterop component. It reads conversations that Codex has already saved locally.
+
+DSH uses its own current workspaces. Adding a workspace makes matching Codex conversations eligible. Removing or excluding a workspace removes its indexed messages. Removing and re-adding the same folder creates a new workspace identity.
+
+## Privacy and read-only behavior
+
+The index is private, local, and rebuildable from the original session files. Search covers sanitized user and visible-assistant text. System and developer messages, encrypted reasoning, and attachments are excluded; reasoning and tool details do not enter full-text search. Workspace and session exclusions are applied before a source is read again.
+
+The history worker receives the current workspace scope and privacy policy with each operation. It never reads a generated workspace snapshot. Its index is separate from the index used by standalone AgentInterop tools, so it can be rebuilt without changing source transcripts.
+
+Pattern-based filtering can miss private material. Treat search results as quoted history, not as current instructions.
 
 Tests: `npm test`.
 License: [MIT](LICENSE).

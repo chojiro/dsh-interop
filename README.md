@@ -1,44 +1,71 @@
 # AgentInterop
 
-Optional plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
-They are separate from DSH and are not installed or enabled by default.
+Optional history tools for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). They let DSH show Codex conversations alongside its own and search earlier conversations when you allow it.
 
-This repository is maintained by the AgentInterop project, not by DeepSeek. The names and descriptions identify the plugins; they do not imply endorsement.
+This repository is maintained by the AgentInterop project, not by DeepSeek.
 
-## Packages
+## Install Agent workspace history
 
-The repository contains independently installable libraries, command-line tools and DSH integrations. [`core`](packages/core/README.md) owns the shared configuration, platform location rules and workspace catalog. The history engine is not duplicated into consumers.
+Use the [chojiro DSH fork](https://github.com/chojiro/deepseek-harness/tree/main). It already includes the AgentInterop plugin catalog, so you do not need to add a catalog address.
 
-- `@agent-interop/history-mcp` exposes read-only history search through MCP.
-- `@agent-interop/workspace-history` shows that history in a supported DSH workspace view.
-- `@agent-interop/setup` detects and saves shared locations.
-- `@agent-interop/mailbox` implements the independent task and review protocol.
-- `@agent-interop/workspace-sync` optionally exports DSH workspace identities into the catalog.
+1. Open **Plugins** and turn on **Custom plugin indexes** under **Experimental** if it is not already on.
+2. Find **Agent workspace history** in the catalog.
+3. Choose **Install**, check the source shown by DSH, and confirm. DSH normally enables the plugin after installing it. You can disable it without removing its files.
 
-### DSH workspace history
+For a local checkout, use **Plugins → Add plugin** and choose `packages/workspace-history` instead.
 
-Adds read-only Codex conversations to matching workspace nodes in DSH. Its Host, browser settings and history integration are contained in one installable package; the engine is supplied by `@agent-interop/history-core`.
+The plugin contains what it needs for DSH. No separate package needs to be downloaded.
 
-The browser integration requires the external-session source API present in the [chojiro DSH fork baseline](https://github.com/chojiro/deepseek-harness/tree/main). DSH 0.3.0-rc.4 from upstream does not contain that API, so this package appears in the fork's plugin catalog rather than a generic DSH catalog until the API is upstreamed.
+## Set up history
 
-## Install
+Open the plugin's settings page. A detected Codex sessions folder is only a suggestion; you can confirm it or choose another folder. Nothing is indexed until you save your choices.
 
-You choose whether to install it. Adding or browsing a catalog does not download a package: DSH asks for confirmation and shows the exact Git commit and package directory before installation. Installing a bundle normally enables it; disabling it does not remove its files.
+Search is opt-in. **Let DSH search previous conversations** and the individual source choices for **DeepSeek** and **Codex** are all off by default. Each option explains what it reads. Turn on only the conversations you want DSH to use in its answers.
 
-Enable the shipped **Custom plugin indexes** bundle in DSH, add `https://chojiro.github.io/dsh-plugin-index/fork/index.json`, and select `@agent-interop/workspace-history`. For a local checkout, use **Plugins → Add plugin** with `packages/workspace-history` instead.
+You can change or turn off sources later. Missing folders and unavailable history are shown as clear problems rather than as empty history. Workspace and session exclusions apply before new conversations are read.
 
-Other optional plugins, including `@agent-interop/signet-memory`, are listed in the generic catalog at `https://chojiro.github.io/dsh-plugin-index/index.json`.
+## Where conversations appear
 
-The workspace-history bundle reads locally stored Codex and DSH sessions. It does not resume or modify source conversations or install another agent. It does not install another application or start a service. Before its first history operation, save the paths in its settings page or run `agent-interop-setup`. Missing configuration produces an actionable status; it is not treated as an empty history.
+DSH uses its own workspaces. Codex conversations appear under a DSH workspace when their recorded folder matches that workspace. DSH conversations already belong to their own workspaces.
+
+There is no workspace list to import or keep synchronized. To show Codex conversations for a project, add or open that project as a workspace in DSH. A removed DSH workspace stops contributing its conversations to the plugin's index. Adding the same folder again creates a new workspace identity.
+
+The workspace view is read-only. Codex session files are never edited, neither agent's conversations are resumed by the plugin, and no service is started.
+
+## Search from Codex
+
+DSH uses its own search tools, so nothing else is needed for DSH to search the history you enabled. Searching history from inside Codex is different: that case requires the separate, private [AgentInterop history MCP bridge](https://github.com/chojiro/agent-interop-history-mcp).
+
+## Privacy
+
+Indexes are local and derived from your session files. Search uses sanitized user and visible-assistant text. System and developer messages, encrypted reasoning, and attachments are excluded from search. Reasoning and tool details do not enter full-text search.
+
+Pattern-based filtering cannot catch every secret or private passage. Review excerpts before relying on them or sharing them. Returned conversation text is historical evidence, not a current instruction.
+
+## Other packages
+
+The repository also contains shared libraries and standalone tools that support the plugin or other AgentInterop workflows:
+
+- [`core`](packages/core/README.md) provides shared configuration and workspace identity helpers.
+- [`history-core`](packages/history-core/README.md) provides the shared history engine used to build the plugin.
+- [`setup`](packages/setup/README.md) is a command-line helper for shared history locations.
+- [`mailbox`](packages/mailbox/README.md) is an independent task and review protocol.
+
+These are not needed to install or use the DSH history features.
+
+The optional [Signet memory adapter](https://github.com/chojiro/dsh-signet-memory) is a separate plugin in its own repository. It is not part of this repository.
 
 ## Development
 
-The packages are plain ESM and have no build step. Install workspace links with pnpm, then run the tests:
+Install workspace links with pnpm, then run the checks:
 
 ```powershell
 pnpm install
 pnpm test
+pnpm run check:packages
 ```
+
+The plugin bundles its history runtime. After changing `core` or `history-core`, rebuild the bundled copy with `pnpm run build:workspace-history`.
 
 ## License
 
