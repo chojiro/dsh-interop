@@ -1,6 +1,6 @@
 {
   "name": "@agent-interop/workspace-history",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "Adds read-only Codex conversations to the DeepSeek Harness workspace tree.",
   "license": "MIT",
@@ -13,7 +13,7 @@
   "bugs": "https://github.com/chojiro/interop/issues",
   "engines": {
     "node": ">=24.24.0",
-    "dsh": "^0.3.0-rc.4"
+    "dsh": "^0.3.0-rc.4 || ^1.0.0"
   },
   "scripts": {
     "test": "node --test index.test.mjs unavailable.test.mjs guided.test.mjs client.test.mjs"
